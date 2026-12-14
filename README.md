@@ -150,6 +150,26 @@ echo "01712345678" >> .allowed_numbers   # শুধু নিজের নম�
 - **সর্বোচ্চ ২ সেকেন্ড** বিরতি দুইটি বার্তার মধ্যে
 - শুধু আপনার **নিজের** provider API — কোনো তৃতীয় পক্ষের endpoint অপব্যবহার হয় না
 
+## ৫. নিজের লোকাল স্ক্রিপ্ট চালানো (run)
+
+`main.py` তোমার কম্পিউটার/ফোনে থাকা যেকোনো `.py` ফাইল সরাসরি চালাতে পারে —
+ফাইলটা repo-তে থাকতে হবে না, তোমার ডিস্কেই থাকলেই হবে।
+
+```bash
+python main.py run my_script.py
+python main.py run my_script.py --count 20      # স্ক্রিপ্টে args পাঠানো হবে
+```
+
+আর `main.py`-এর পাশে যদি **`payload.py`** নামের একটি ফাইল থাকে, তাহলে শুধু
+`python main.py` লিখলেই সেই ফাইলটাই চলবে (অন্য কিছু না করেই):
+
+```bash
+cp my_script.py payload.py
+python main.py
+```
+
+`payload.py` না থাকলে `python main.py` বিল্ট-ইন লোকাল সিমুলেশন মোডে চলে।
+
 ## ৬. নিজের provider যোগ করা
 
 `providers.py`-তে `PROVIDERS` dict-এ একটা entry যোগ করুন:
@@ -175,7 +195,7 @@ bd-sms-lab/
 ├── providers.py            # allow-list সহ guarded sender
 ├── mock_server.py          # লোকাল fake OTP server (৫টি endpoint)
 ├── simulator.py            # flood সিমুলেশন + লাইভ ড্যাশবোর্ড
-├── tests/                  # ৫৯টি ইউনিট টেস্ট
+├── tests/                  # ৬৪টি ইউনিট টেস্ট
 ├── .github/workflows/ci.yml
 ├── .allowed_numbers.example
 ├── run.sh

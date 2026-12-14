@@ -1,7 +1,10 @@
-"""main.py-এর ডিফল্ট-বিহেভিয়ার ও crash-নিরাপত্তা টেস্ট।"""
+"""main.py-এর ডিফল্ট-বিহেভিয়ার, crash-নিরাপত্তা ও লোকাল-স্ক্রিপ্ট রানার টেস্ট।"""
 
 import argparse
 import builtins
+import os
+import shutil
+import tempfile
 import unittest
 
 import main
@@ -58,6 +61,45 @@ class EofDefaultsTest(unittest.TestCase):
     def test_no_arg_main_runs_without_crashing(self):
         with _EofInput():
             self.assertEqual(main.main([]), 0)
+
+
+class RunCommandTest(unittest.TestCase):
+    """নিজের লোকাল স্ক্রিপ্ট চালানোর ফিচার।"""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+        self.script = os.path.join(self.tmpdir, "script.py")
+        with open(self.script, "w", encoding="utf-8") as fh:
+            fh.write("import sys\nprint('RAN', sys.argv[1:])\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def test_run_executes_script(self):
+        ns = argparse.Namespace(file=self.script, rest=[])
+        self.assertEqual(main.cmd_run(ns), 0)
+
+    def test_run_passes_extra_args(self):
+        ns = argparse.Namespace(file=self.script, rest=["a", "b"])
+        self.assertEqual(main.cmd_run(ns), 0)
+
+    def test_missing_file_returns_one(self):
+        ns = argparse.Namespace(file=os.path.join(self.tmpdir, "nope.py"), rest=[])
+        self.assertEqual(main.cmd_run(ns), 1)
+
+    def test_no_file_returns_one(self):
+        self.assertEqual(main.cmd_run(argparse.Namespace(file="", rest=[])), 1)
+
+    def test_payload_is_autodetected_by_no_arg_run(self):
+        payload = os.path.join(self.tmpdir, "payload.py")
+        with open(payload, "w", encoding="utf-8") as fh:
+            fh.write("print('PAYLOAD')\n")
+        original = main.LOCAL_SCRIPT
+        main.LOCAL_SCRIPT = payload
+        try:
+            self.assertEqual(main.main([]), 0)
+        finally:
+            main.LOCAL_SCRIPT = original
 
 
 if __name__ == "__main__":

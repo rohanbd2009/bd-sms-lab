@@ -32,6 +32,8 @@ from providers import (
 APP_NAME = "bd-sms-lab"
 VERSION = "1.0.0"
 ALLOW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".allowed_numbers")
+# main.py-এর পাশে থাকলে এই ফাইলটি সরাসরি চালানো হবে (python main.py লিখলেই)।
+LOCAL_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "payload.py")
 
 BANNER = r"""
  ____  ____  _____  __  __    ____    _  _____ _____
@@ -101,6 +103,32 @@ def cmd_simulate(args) -> int:
               f"--provider fast2sms --api-key YOUR_KEY --live")
         print()
     return 0 if summary["sent"] >= 0 else 1
+
+
+def cmd_run(args) -> int:
+    """নিজের লোকাল .py স্ক্রিপ্ট চালায় (repo-তে কোড ছাড়া, ফোন/কম্পিউটারে থাকা ফাইল)।"""
+    path = getattr(args, "file", "")
+    if not path:
+        print("একটি .py ফাইলের পথ দিন, যেমন:  python main.py run my_script.py")
+        return 1
+    if not os.path.isfile(path):
+        print(f"ফাইল পাওয়া যায়নি: {path}")
+        return 1
+    import runpy
+
+    extra = list(getattr(args, "rest", []) or [])
+    sys.argv = [path] + extra
+    print(f"==> চালাচ্ছি: {path} {' '.join(extra)}".rstrip())
+    print()
+    try:
+        runpy.run_path(path, run_name="__main__")
+    except SystemExit as exc:
+        code = exc.code
+        return int(code) if isinstance(code, int) else (0 if code is None else 1)
+    except KeyboardInterrupt:
+        print("\nবন্ধ করা হলো।")
+        return 130
+    return 0
 
 
 def cmd_check(args) -> int:
@@ -244,6 +272,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_send.add_argument("--interval", type=float, default=MIN_INTERVAL_SECONDS)
     p_send.add_argument("--live", action="store_true", help="ছাড়া শুধু dry-run হবে")
 
+    p_run = sub.add_parser("run", help="নিজের লোকাল .py স্ক্রিপ্ট চালান")
+    p_run.add_argument("file", help=".py ফাইলের পথ")
+    p_run.add_argument("rest", nargs=argparse.REMAINDER, help="স্ক্রিপ্টে পাঠানো args")
+
     sub.add_parser("selftest", help="দ্রুত চেক")
 
     return parser
@@ -255,6 +287,11 @@ def main(argv=None) -> int:
     command = args.command or "interactive"
 
     if command == "interactive":
+        # পাশে payload.py থাকলে সেটাই সরাসরি চালাও, না থাকলে বিল্ট-ইন সিমুলেশন
+        if os.path.isfile(LOCAL_SCRIPT):
+            print("লোকাল স্ক্রিপ্ট পাওয়া গেছে: payload.py — চালাচ্ছি")
+            print()
+            return cmd_run(argparse.Namespace(file=LOCAL_SCRIPT, rest=[]))
         return cmd_interactive(args)
     if command == "check":
         return cmd_check(args)
@@ -264,6 +301,8 @@ def main(argv=None) -> int:
         return cmd_simulate(args)
     if command == "send":
         return cmd_send(args)
+    if command == "run":
+        return cmd_run(args)
     if command == "selftest":
         return cmd_selftest(args)
     # অজানা কমান্ড হলে help না দেখিয়ে সরাসরি ইন্টারঅ্যাক্টিভ মোডে চলে যাও
