@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# নিজের নম্বরের allow-list — কখনোই commit করবেন না
+.allowed_numbers
+
+# গোপন তথ্য
+.env
+.env.*
+*.pem
+id_rsa
+id_ed25519
+
+# এডিটর / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# লগ
+*.log
