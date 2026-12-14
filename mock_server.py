@@ -27,6 +27,18 @@ RECEIVED = []
 _COUNTS = {ep: {"ok": 0, "fail": 0} for ep in ENDPOINTS}
 _LOCK = threading.Lock()
 
+# সিমুলেশনে random failure এর হার। ডিফল্ট 0 যাতে টেস্ট deterministic থাকে;
+# simulator.run_flood() চালু করলে নিজে 5% বসায়।
+FAILURE_RATE = 0.0
+
+
+def set_failure_rate(rate: float) -> float:
+    """FAILURE_RATE বদলায় এবং আগের মান ফেরত দেয়।"""
+    global FAILURE_RATE
+    previous = FAILURE_RATE
+    FAILURE_RATE = max(0.0, min(float(rate), 1.0))
+    return previous
+
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "MockOTP/1.0"
@@ -48,7 +60,7 @@ class _Handler(BaseHTTPRequestHandler):
             data = {"_raw": raw}
 
         # ছোটখাটো random failure — ড্যাশবোর্ডে fail counter সত্যিকারের মতো দেখানোর জন্য
-        failed = random.random() < 0.05
+        failed = random.random() < FAILURE_RATE
         with _LOCK:
             RECEIVED.append({"path": self.path, "data": data})
             if self.path in _COUNTS:

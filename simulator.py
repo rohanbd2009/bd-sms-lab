@@ -82,7 +82,8 @@ class _Panel:
 
 
 def run_flood(count: int = 50, interval: float = 0.3, concurrency: int = 5,
-              target: str = SIM_TARGET, show_panel: bool = True) -> dict:
+              target: str = SIM_TARGET, show_panel: bool = True,
+              failure_rate: float = 0.05) -> dict:
     """
     লোকাল mock server চালু করে তার বিরুদ্ধে flood সিমুলেশন চালায়।
     শেষে একটি summary dict ফেরত দেয়।
@@ -92,6 +93,7 @@ def run_flood(count: int = 50, interval: float = 0.3, concurrency: int = 5,
     concurrency = max(1, min(int(concurrency), 16))
 
     server, port = mock_server.start()
+    prev_rate = mock_server.set_failure_rate(failure_rate)
     base = f"http://127.0.0.1:{port}"
     endpoints = list(mock_server.ENDPOINTS)
 
@@ -169,6 +171,7 @@ def run_flood(count: int = 50, interval: float = 0.3, concurrency: int = 5,
         for thread in threads:
             thread.join(timeout=2)
     finally:
+        mock_server.set_failure_rate(prev_rate)
         mock_server.stop(server)
 
     elapsed = time.time() - started
