@@ -35,6 +35,39 @@ ALLOW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".allowed_
 # main.py-এর পাশে থাকলে এই ফাইলটি সরাসরি চালানো হবে (python main.py লিখলেই)।
 LOCAL_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "payload.py")
 
+# টুলকিটের নিজস্ব মডিউল — এগুলো কখনোই "পেলোড" হিসেবে চলানো হবে না।
+TOOLKIT_MODULES = {"main.py", "bd_ops.py", "providers.py",
+                   "simulator.py", "mock_server.py", "setup.py"}
+
+
+def find_local_script(root: str = None):
+    """
+    প্রজেক্ট ফোল্ডারে থাকা টুলকিট-বহির্ভূত .py ফাইল খুঁজে বের করে।
+
+    ফেরত দেয় (নির্বাচিত_পাথ, সব_ক্যান্ডিডেট)। নির্বাচিত_পাথ None হলে কোনো
+    ফাইল নেই অথবা একাধিক ফাইল আছে (তখন ব্যবহারকারীকে বেছে নিতে হবে)।
+    """
+    root = root or os.path.dirname(os.path.abspath(__file__))
+    payload = os.path.join(root, "payload.py")
+    if os.path.isfile(payload):
+        return payload, [payload]
+    candidates = []
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        names = []
+    for name in names:
+        if not name.endswith(".py") or name in TOOLKIT_MODULES:
+            continue
+        if name.startswith("_") or name.startswith("setup"):
+            continue
+        path = os.path.join(root, name)
+        if os.path.isfile(path):
+            candidates.append(path)
+    if len(candidates) == 1:
+        return candidates[0], candidates
+    return None, candidates
+
 BANNER = r"""
  ____  ____  _____  __  __    ____    _  _____ _____
 |  _ \|  _ \| ____| \ \/ /   / ___|  | |_   _| ____|
@@ -128,6 +161,12 @@ def cmd_run(args) -> int:
     except KeyboardInterrupt:
         print("\nবন্ধ করা হলো।")
         return 130
+    except BrokenPipeError:
+        try:
+            sys.stdout.close()
+        except Exception:
+            pass
+        return 0
     return 0
 
 
@@ -287,11 +326,18 @@ def main(argv=None) -> int:
     command = args.command or "interactive"
 
     if command == "interactive":
-        # পাশে payload.py থাকলে সেটাই সরাসরি চালাও, না থাকলে বিল্ট-ইন সিমুলেশন
-        if os.path.isfile(LOCAL_SCRIPT):
-            print("লোকাল স্ক্রিপ্ট পাওয়া গেছে: payload.py — চালাচ্ছি")
+        # পাশে কোনো .py ফাইল থাকলে সেটাই সরাসরি চালাও, না থাকলে বিল্ট-ইন সিমুলেশন
+        path, candidates = find_local_script()
+        if path:
+            print(f"লোকাল স্ক্রিপ্ট পাওয়া গেছে: {os.path.basename(path)} — চালাচ্ছি")
             print()
-            return cmd_run(argparse.Namespace(file=LOCAL_SCRIPT, rest=[]))
+            return cmd_run(argparse.Namespace(file=path, rest=[]))
+        if len(candidates) > 1:
+            print("একাধিক .py ফাইল পাওয়া গেছে — কোনটা চালাবে বলুন:")
+            for candidate in candidates:
+                print("    ", os.path.basename(candidate))
+            print("    চালাতে:  python main.py run <file>")
+            print()
         return cmd_interactive(args)
     if command == "check":
         return cmd_check(args)

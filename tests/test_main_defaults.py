@@ -101,6 +101,57 @@ class RunCommandTest(unittest.TestCase):
         finally:
             main.LOCAL_SCRIPT = original
 
+class FindLocalScriptTest(unittest.TestCase):
+    """টুলকিট-বহির্ভূত .py ফাইল অটো-ডিটেকশন।"""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _touch(self, name):
+        path = os.path.join(self.tmpdir, name)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("print(1)\n")
+        return path
+
+    def test_none_when_folder_has_no_script(self):
+        path, candidates = main.find_local_script(self.tmpdir)
+        self.assertIsNone(path)
+        self.assertEqual(candidates, [])
+
+    def test_single_file_is_selected(self):
+        target = self._touch("my_tool.py")
+        path, candidates = main.find_local_script(self.tmpdir)
+        self.assertEqual(path, target)
+        self.assertEqual(len(candidates), 1)
+
+    def test_payload_has_priority(self):
+        payload = self._touch("payload.py")
+        self._touch("my_tool.py")
+        path, _ = main.find_local_script(self.tmpdir)
+        self.assertEqual(path, payload)
+
+    def test_toolkit_modules_are_never_selected(self):
+        for name in main.TOOLKIT_MODULES:
+            self._touch(name)
+        path, candidates = main.find_local_script(self.tmpdir)
+        self.assertIsNone(path)
+        self.assertEqual(candidates, [])
+
+    def test_multiple_scripts_need_manual_choice(self):
+        self._touch("a_tool.py")
+        self._touch("b_tool.py")
+        path, candidates = main.find_local_script(self.tmpdir)
+        self.assertIsNone(path)
+        self.assertEqual(len(candidates), 2)
+
+    def test_underscore_files_are_ignored(self):
+        self._touch("_helper.py")
+        path, candidates = main.find_local_script(self.tmpdir)
+        self.assertIsNone(path)
+        self.assertEqual(candidates, [])
 
 if __name__ == "__main__":
     unittest.main()

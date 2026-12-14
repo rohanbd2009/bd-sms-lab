@@ -160,15 +160,19 @@ python main.py run my_script.py
 python main.py run my_script.py --count 20      # স্ক্রিপ্টে args পাঠানো হবে
 ```
 
-আর `main.py`-এর পাশে যদি **`payload.py`** নামের একটি ফাইল থাকে, তাহলে শুধু
-`python main.py` লিখলেই সেই ফাইলটাই চলবে (অন্য কিছু না করেই):
+আর `main.py`-এর **পাশে যেকোনো একটি `.py` ফাইল** রাখলেই শুধু `python main.py`
+লিখলেই সেটাই চলবে — নাম `payload.py` হতে হবে না, আলাদা করে `cp` করার দরকারও নেই:
 
 ```bash
-cp my_script.py payload.py
-python main.py
+cp my_script.py bd-sms-lab/     # অথবা ফাইলটা সরাসরি ফোল্ডারে রাখুন
+cd bd-sms-lab
+python main.py                   # সেই ফাইলটাই চলবে
 ```
 
-`payload.py` না থাকলে `python main.py` বিল্ট-ইন লোকাল সিমুলেশন মোডে চলে।
+- ফোল্ডারে একাধিক `.py` ফাইল থাকলে তালিকা দেখিয়ে বলবে কোনটা চালাতে হবে
+- টুলকিটের নিজস্ব মডিউল (`main.py`, `bd_ops.py`, `providers.py`, `simulator.py`,
+  `mock_server.py`) কখনোই সেভাবে চালানো হয় না
+- কোনো লোকাল `.py` ফাইল না থাকলে `python main.py` বিল্ট-ইন লোকাল সিমুলেশন মোডে চলে
 
 ## ৬. নিজের provider যোগ করা
 
@@ -195,7 +199,7 @@ bd-sms-lab/
 ├── providers.py            # allow-list সহ guarded sender
 ├── mock_server.py          # লোকাল fake OTP server (৫টি endpoint)
 ├── simulator.py            # flood সিমুলেশন + লাইভ ড্যাশবোর্ড
-├── tests/                  # ৬৪টি ইউনিট টেস্ট
+├── tests/                  # ৭০টি ইউনিট টেস্ট
 ├── .github/workflows/ci.yml
 ├── .allowed_numbers.example
 ├── run.sh
