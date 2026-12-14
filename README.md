@@ -57,6 +57,20 @@ pkg install -y git python
 
 ## ২. কোড আনা
 
+আগের কপি আছে? আগে আপডেট করে নিন:
+
+```bash
+cd bd-sms-lab && git pull origin main
+```
+
+নাকি পুরোটা নতুন করে নিতে চান:
+
+```bash
+rm -rf bd-sms-lab
+git clone https://github.com/rohanbd2009/bd-sms-lab.git
+cd bd-sms-lab
+```
+
 ```bash
 git clone https://github.com/rohanbd2009/bd-sms-lab.git
 cd bd-sms-lab
@@ -161,7 +175,7 @@ bd-sms-lab/
 ├── providers.py            # allow-list সহ guarded sender
 ├── mock_server.py          # লোকাল fake OTP server (৫টি endpoint)
 ├── simulator.py            # flood সিমুলেশন + লাইভ ড্যাশবোর্ড
-├── tests/                  # ৫০টি ইউনিট টেস্ট
+├── tests/                  # ৫৯টি ইউনিট টেস্ট
 ├── .github/workflows/ci.yml
 ├── .allowed_numbers.example
 ├── run.sh

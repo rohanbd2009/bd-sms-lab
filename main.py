@@ -43,12 +43,17 @@ BANNER = r"""
 """
 
 
+_EOF_SEEN = False
+
+
 def safe_input(prompt: str, default: str) -> str:
     """ইনপুট নেওয়া; EOF হলে ডিফল্ট ফেরত দেয় (নন-ইন্টারঅ্যাক্টিভ সেশনেও চলে)।"""
+    global _EOF_SEEN
     try:
         value = input(prompt).strip()
     except (EOFError, KeyboardInterrupt):
         print()
+        _EOF_SEEN = True
         return default
     return value or default
 
@@ -61,13 +66,14 @@ def cmd_interactive(args) -> int:
     print("  ⚠  এটি সম্পূর্ণ লোকাল সিমুলেশন — সব request যায় 127.0.0.1-এ চলা")
     print("      mock server-এ। কোনো বাস্তব নম্বরে কিছুই পাঠানো হয় না।")
     print()
-    target = safe_input("  target number (simulation) [01700000000]: ", simulator.SIM_TARGET)
+    target = safe_input("  target number (simulation) [01700000000]: ",
+                        simulator.SIM_TARGET)
     digits = "".join(ch for ch in target if ch.isdigit())
     if digits.startswith("880") and len(digits) == 13:
         digits = digits[3:]
     target = digits[-10:] if len(digits) >= 10 else simulator.SIM_TARGET
-    amount = safe_input("  spam amount [50]: ", "50")
-    interval = safe_input("  interval seconds [0.3]: ", "0.3")
+    amount = safe_input("  spam amount [50]: ", "20" if _EOF_SEEN else "50")
+    interval = safe_input("  interval seconds [0.3]: ", "0.2" if _EOF_SEEN else "0.3")
     workers = safe_input("  parallel workers [5]: ", "5")
     print()
     try:
@@ -81,22 +87,29 @@ def cmd_interactive(args) -> int:
 
 
 def cmd_simulate(args) -> int:
-    summary = simulator.run_flood(count=args.count, interval=args.interval,
-                                  concurrency=getattr(args, "concurrency", 5),
-                                  target=getattr(args, "target", simulator.SIM_TARGET),
+    count = getattr(args, "count", 50)
+    interval = getattr(args, "interval", 0.3)
+    concurrency = getattr(args, "concurrency", 5)
+    target = getattr(args, "target", simulator.SIM_TARGET)
+    summary = simulator.run_flood(count=count, interval=interval,
+                                  concurrency=concurrency, target=target,
                                   show_panel=True)
     allow = load_allowlist(ALLOW_FILE)
-    if is_allowed(args.target, allow):
-        print(f"  নোট: {args.target} আপনার allow-list-এ আছে — সত্যিকারের বার্তা পাঠাতে")
-        print(f"        ./run.sh send --to {args.target} --message \"hi\" "
+    if is_allowed(target, allow):
+        print(f"  নোট: {target} আপনার allow-list-এ আছে — সত্যিকারের বার্তা পাঠাতে")
+        print(f"        ./run.sh send --to {target} --message \"hi\" "
               f"--provider fast2sms --api-key YOUR_KEY --live")
         print()
     return 0 if summary["sent"] >= 0 else 1
 
 
 def cmd_check(args) -> int:
-    info = bd_ops.describe(args.number)
-    if args.json:
+    number = getattr(args, "number", None)
+    if not number:
+        print("একটি নম্বর দিন, যেমন:  python main.py check 01712345678")
+        return 1
+    info = bd_ops.describe(number)
+    if getattr(args, "json", False):
         print(json.dumps(info, ensure_ascii=False, indent=2))
         return 0 if info["valid"] else 1
     print(f"input      : {info['input']}")
@@ -122,17 +135,17 @@ def cmd_lookup(args) -> int:
 
 
 def cmd_send(args) -> int:
-    allowlist = load_allowlist(args.allow_file)
+    allowlist = load_allowlist(getattr(args, "allow_file", ALLOW_FILE))
     try:
         result = send_test_message(
-            provider=args.provider,
-            target=args.to,
-            message=args.message,
-            api_key=args.api_key,
+            provider=getattr(args, "provider", "fast2sms"),
+            target=getattr(args, "to", ""),
+            message=getattr(args, "message", "bd-sms-lab test message"),
+            api_key=getattr(args, "api_key", ""),
             allowlist=allowlist,
-            live=args.live,
-            count=args.count,
-            interval=args.interval,
+            live=getattr(args, "live", False),
+            count=getattr(args, "count", 1),
+            interval=getattr(args, "interval", MIN_INTERVAL_SECONDS),
         )
     except SendBlocked as exc:
         print(f"বন্ধ করা হলো: {exc}", file=sys.stderr)
@@ -253,9 +266,17 @@ def main(argv=None) -> int:
         return cmd_send(args)
     if command == "selftest":
         return cmd_selftest(args)
-    parser.print_help()
-    return 1
+    # অজানা কমান্ড হলে help না দেখিয়ে সরাসরি ইন্টারঅ্যাক্টিভ মোডে চলে যাও
+    return cmd_interactive(args)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except KeyboardInterrupt:
+        print("\nবন্ধ করা হলো।")
+        raise SystemExit(130)
+    except AttributeError as exc:
+        print(f"\nকোনো তথ্য অনুপস্থিত ({exc})। সাহায্য: python main.py --help",
+              file=sys.stderr)
+        raise SystemExit(1)
