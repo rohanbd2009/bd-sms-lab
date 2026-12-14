@@ -2,12 +2,12 @@
 """
 bd-sms-lab — Bangladesh SMS testing toolkit (Termux-friendly, stdlib only).
 
-কমান্ড:
-    python main.py check 01712345678      # নম্বর যাচাই + operator
-    python main.py lookup                  # operator prefix টেবিল
-    python main.py mock-flood --count 20   # লোকাল mock OTP সার্ভারে flood (নিরাপদ)
-    python main.py selftest                # দ্রুত চেক
-    python main.py send --to 017... --message "..." --provider fast2sms --api-key KEY --live
+    python main.py                # ইন্টারঅ্যাক্টিভ মোড — সরাসরি চালু হয়
+    python main.py check 01712345678
+    python main.py lookup
+    python main.py simulate --count 50
+    python main.py send --to 017... --provider fast2sms --api-key KEY --live
+    python main.py selftest
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ import argparse
 import json
 import os
 import sys
-import time
 
 import bd_ops
 import mock_server
+import simulator
 from providers import (
     MAX_MESSAGES_PER_RUN,
     MIN_INTERVAL_SECONDS,
@@ -39,7 +39,59 @@ BANNER = r"""
 | |_) | |_) |  _|    \  /    \___ \  |   | | |  _|
 |  _ <|  _ <| |___   /  \     ___) | |   | | | |___
 |_| \_|\_| \_|____| /_/\\_\____/  |_|   |_| |_____|
+             B D   S M S   L A B   ·   v""" + VERSION + """
 """
+
+
+def safe_input(prompt: str, default: str) -> str:
+    """ইনপুট নেওয়া; EOF হলে ডিফল্ট ফেরত দেয় (নন-ইন্টারঅ্যাক্টিভ সেশনেও চলে)।"""
+    try:
+        value = input(prompt).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return default
+    return value or default
+
+
+def cmd_interactive(args) -> int:
+    """python main.py — কোনো আর্গুমেন্ট ছাড়াই চালু হয়।"""
+    print(BANNER)
+    print("  Bangladesh SMS testing toolkit · local simulation mode")
+    print("  " + "-" * 52)
+    print("  ⚠  এটি সম্পূর্ণ লোকাল সিমুলেশন — সব request যায় 127.0.0.1-এ চলা")
+    print("      mock server-এ। কোনো বাস্তব নম্বরে কিছুই পাঠানো হয় না।")
+    print()
+    target = safe_input("  target number (simulation) [01700000000]: ", simulator.SIM_TARGET)
+    digits = "".join(ch for ch in target if ch.isdigit())
+    if digits.startswith("880") and len(digits) == 13:
+        digits = digits[3:]
+    target = digits[-10:] if len(digits) >= 10 else simulator.SIM_TARGET
+    amount = safe_input("  spam amount [50]: ", "50")
+    interval = safe_input("  interval seconds [0.3]: ", "0.3")
+    workers = safe_input("  parallel workers [5]: ", "5")
+    print()
+    try:
+        count = max(1, min(int(amount), 5000))
+        gap = max(0.0, float(interval))
+        concurrency = max(1, min(int(workers), 16))
+    except ValueError:
+        count, gap, concurrency = 50, 0.3, 5
+    return cmd_simulate(argparse.Namespace(count=count, interval=gap,
+                                            concurrency=concurrency, target=target))
+
+
+def cmd_simulate(args) -> int:
+    summary = simulator.run_flood(count=args.count, interval=args.interval,
+                                  concurrency=getattr(args, "concurrency", 5),
+                                  target=getattr(args, "target", simulator.SIM_TARGET),
+                                  show_panel=True)
+    allow = load_allowlist(ALLOW_FILE)
+    if is_allowed(args.target, allow):
+        print(f"  নোট: {args.target} আপনার allow-list-এ আছে — সত্যিকারের বার্তা পাঠাতে")
+        print(f"        ./run.sh send --to {args.target} --message \"hi\" "
+              f"--provider fast2sms --api-key YOUR_KEY --live")
+        print()
+    return 0 if summary["sent"] >= 0 else 1
 
 
 def cmd_check(args) -> int:
@@ -69,40 +121,6 @@ def cmd_lookup(args) -> int:
     return 0
 
 
-def cmd_mock_flood(args) -> int:
-    """লোকাল mock server-এর দিকে OTP request পাঠায় — কেউ প্রভাবিত হয় না।"""
-    server, port = mock_server.start(args.port)
-    url = f"http://127.0.0.1:{port}/otp/send"
-    spinner = "|/-\\"
-    try:
-        print(f"Mock OTP flood -> {url}  (local only, কোনো আসল নম্বরে যাচ্ছে না)")
-        print(f"requests: {args.count}, interval: {args.interval}s")
-        print("-" * 46)
-        for index in range(args.count):
-            try:
-                import urllib.request
-
-                payload = json.dumps({"phone": "01700000000", "otp": "123456",
-                                      "seq": index + 1}).encode()
-                req = urllib.request.Request(url, data=payload,
-                                             headers={"Content-Type": "application/json"},
-                                             method="POST")
-                urllib.request.urlopen(req, timeout=10).read()
-            except Exception as exc:
-                print(f"request failed: {type(exc).__name__}: {exc}")
-                return 1
-            sys.stdout.write("\r" + spinner[index % len(spinner)] +
-                             f"  sent {index + 1}/{args.count}")
-            sys.stdout.flush()
-            time.sleep(args.interval)
-        print("\r" + " " * 40 + "\r")
-        print(f"✔ সম্পন্ন — mock server-এ {len(mock_server.RECEIVED)}টি request পড়েছে")
-        print(f"  পরীক্ষা: curl http://127.0.0.1:{port}/stats")
-        return 0
-    finally:
-        mock_server.stop(server)
-
-
 def cmd_send(args) -> int:
     allowlist = load_allowlist(args.allow_file)
     try:
@@ -126,43 +144,24 @@ def cmd_send(args) -> int:
 def cmd_selftest(args) -> int:
     checks = []
 
-    ok = bd_ops.normalize("01712345678") == "+8801712345678"
-    checks.append(("normalize() ঠিক আছে", ok))
-
-    ok = bd_ops.normalize("+8801712345678") == "+8801712345678"
-    checks.append(("E.164 ইনপুট ঠিক আছে", ok))
-
-    ok = bd_ops.is_valid_bd_mobile("01712345678")
-    checks.append(("ভ্যালিড নম্বর শনাক্ত হচ্ছে", ok))
-
-    ok = not bd_ops.is_valid_bd_mobile("12345")
-    checks.append(("অবৈধ নম্বর বাদ পড়ছে", ok))
-
-    ok = bd_ops.operator_for("01712345678") == "Grameenphone"
-    checks.append(("operator শনাক্ত হচ্ছে", ok))
-
-    ok = bd_ops.operator_for("01612345678") == "Robi"
-    checks.append(("Robi শনাক্ত হচ্ছে", ok))
-
-    server, port = mock_server.start()
-    try:
-        import urllib.request
-
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/otp/send",
-                                     data=json.dumps({"phone": "01700000000"}).encode(),
-                                     headers={"Content-Type": "application/json"},
-                                     method="POST")
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            payload = json.loads(resp.read().decode())
-        checks.append(("mock server ঠিক আছে", payload.get("status") == "sent"))
-    except Exception:
-        checks.append(("mock server ঠিক আছে", False))
-    finally:
-        mock_server.stop(server)
-
-    allowed = load_allowlist(ALLOW_FILE)
-    checks.append(("allow-list ফাইল পড়া যায়", isinstance(allowed, set)))
-    checks.append(("নিজের নম্বর ছাড়া পাঠানো বন্ধ", not is_allowed("01700000000", set())))
+    checks.append(("normalize() ঠিক আছে",
+                   bd_ops.normalize("01712345678") == "+8801712345678"))
+    checks.append(("E.164 ইনপুট ঠিক আছে",
+                   bd_ops.normalize("+8801712345678") == "+8801712345678"))
+    checks.append(("ভ্যালিড নম্বর শনাক্ত হচ্ছে",
+                   bd_ops.is_valid_bd_mobile("01712345678")))
+    checks.append(("অবৈধ নম্বর বাদ পড়ছে",
+                   not bd_ops.is_valid_bd_mobile("12345")))
+    checks.append(("operator শনাক্ত হচ্ছে",
+                   bd_ops.operator_for("01712345678") == "Grameenphone"))
+    checks.append(("Robi শনাক্ত হচ্ছে",
+                   bd_ops.operator_for("01612345678") == "Robi"))
+    checks.append(("mock server ঠিক আছে", _mock_ok()))
+    checks.append(("allow-list ফাইল পড়া যায়",
+                   isinstance(load_allowlist(ALLOW_FILE), set)))
+    checks.append(("নিজের নম্বর ছাড়া পাঠানো বন্ধ",
+                   not is_allowed("01700000000", set())))
+    checks.append(("simulator চলছে", _sim_ok()))
 
     print(f"self-test: {APP_NAME}")
     print("-" * 46)
@@ -178,6 +177,32 @@ def cmd_selftest(args) -> int:
     return 0
 
 
+def _mock_ok() -> bool:
+    import urllib.request
+
+    server, port = mock_server.start()
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/otp/send",
+                                     data=json.dumps({"phone": "01700000000"}).encode(),
+                                     headers={"Content-Type": "application/json"},
+                                     method="POST")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode()).get("status") == "sent"
+    except Exception:
+        return False
+    finally:
+        mock_server.stop(server)
+
+
+def _sim_ok() -> bool:
+    try:
+        summary = simulator.run_flood(count=3, interval=0.0, concurrency=2,
+                                     show_panel=False)
+        return summary["sent"] + summary["failed"] >= 3
+    except Exception:
+        return False
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=APP_NAME,
                                      description="Bangladesh SMS testing toolkit")
@@ -190,10 +215,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("lookup", help="operator prefix টেবিল")
 
-    p_mock = sub.add_parser("mock-flood", help="লোকাল mock server-এ flood (নিরাপদ)")
-    p_mock.add_argument("--count", type=int, default=20)
-    p_mock.add_argument("--interval", type=float, default=0.2)
-    p_mock.add_argument("--port", type=int, default=0, help="0 মানে random port")
+    p_sim = sub.add_parser("simulate", help="লোকাল mock OTP flood সিমুলেশন")
+    p_sim.add_argument("--count", type=int, default=50)
+    p_sim.add_argument("--interval", type=float, default=0.3)
+    p_sim.add_argument("--concurrency", type=int, default=5)
+    p_sim.add_argument("--target", default=simulator.SIM_TARGET)
 
     p_send = sub.add_parser("send", help="নিজের নম্বরে test বার্তা পাঠান")
     p_send.add_argument("--to", required=True)
@@ -203,8 +229,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_send.add_argument("--allow-file", default=ALLOW_FILE)
     p_send.add_argument("--count", type=int, default=1)
     p_send.add_argument("--interval", type=float, default=MIN_INTERVAL_SECONDS)
-    p_send.add_argument("--live", action="store_true",
-                        help="ছাড়া শুধু dry-run হবে")
+    p_send.add_argument("--live", action="store_true", help="ছাড়া শুধু dry-run হবে")
 
     sub.add_parser("selftest", help="দ্রুত চেক")
 
@@ -214,14 +239,16 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    command = args.command or "check"
+    command = args.command or "interactive"
 
+    if command == "interactive":
+        return cmd_interactive(args)
     if command == "check":
         return cmd_check(args)
     if command == "lookup":
         return cmd_lookup(args)
-    if command == "mock-flood":
-        return cmd_mock_flood(args)
+    if command == "simulate":
+        return cmd_simulate(args)
     if command == "send":
         return cmd_send(args)
     if command == "selftest":

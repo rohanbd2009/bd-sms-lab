@@ -1,19 +1,31 @@
 #!/usr/bin/env python3
 """
-mock_server — লোকাল fake OTP provider।
+mock_server — লোকাল fake OTP provider (কয়েকটি endpoint সহ)।
 
 শুধু 127.0.0.1-এ bind হয় এবং কোনো আসল কোম্পানির endpoint ছোঁয় না। কাজ হলো আপনার
-নিজের ক্লায়েন্ট কোড / OTP flow টেস্ট করা — request body, header, retry আর rate-limit
-লগ ঠিকমতো আসছে কিনা দেখা।
+নিজের ক্লায়েন্ট কোড / OTP flow টেস্ট করা — body, header, retry আর rate-limit লগ
+ঠিকআছে কিনা দেখা।
 """
 
 from __future__ import annotations
 
 import json
+import random
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# সিমুলেশনের জন্য নকল provider endpoint-গুলো
+ENDPOINTS = [
+    "/otp/send",
+    "/otp/verify",
+    "/api/register",
+    "/api/login",
+    "/auth/otp",
+]
+
 RECEIVED = []
+_COUNTS = {ep: {"ok": 0, "fail": 0} for ep in ENDPOINTS}
+_LOCK = threading.Lock()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -27,29 +39,60 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_POST(self):  # noqa: N802 - http.server API
+    def do_POST(self):  # noqa: N802
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length).decode(errors="replace") if length else ""
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
             data = {"_raw": raw}
-        RECEIVED.append({"path": self.path, "data": data})
-        if self.path.endswith("/otp/send"):
-            self._send(200, {"status": "sent", "otp": "000000", "seq": len(RECEIVED)})
-        elif self.path.endswith("/otp/verify"):
+
+        # ছোটখাটো random failure — ড্যাশবোর্ডে fail counter সত্যিকারের মতো দেখানোর জন্য
+        failed = random.random() < 0.05
+        with _LOCK:
+            RECEIVED.append({"path": self.path, "data": data})
+            if self.path in _COUNTS:
+                _COUNTS[self.path]["fail" if failed else "ok"] += 1
+
+        if failed:
+            self._send(500, {"status": "error", "message": "simulated upstream failure"})
+            return
+        if self.path not in _COUNTS:
+            self._send(404, {"status": "not_found", "path": self.path})
+            return
+        if self.path.endswith("/verify"):
             self._send(200, {"status": "verified"})
+        elif self.path.endswith("/register"):
+            self._send(200, {"status": "registered", "seq": len(RECEIVED)})
+        elif self.path.endswith("/login"):
+            self._send(200, {"status": "login_pending", "seq": len(RECEIVED)})
         else:
-            self._send(404, {"status": "not_found"})
+            self._send(200, {"status": "sent", "otp": "000000", "seq": len(RECEIVED)})
 
     def do_GET(self):  # noqa: N802
         if self.path.endswith("/stats"):
-            self._send(200, {"count": len(RECEIVED), "requests": RECEIVED[-10:]})
+            with _LOCK:
+                self._send(200, {"count": len(RECEIVED),
+                                 "per_endpoint": {k: dict(v) for k, v in _COUNTS.items()}})
         else:
             self._send(200, {"status": "ok", "received": len(RECEIVED)})
 
-    def log_message(self, *args):  # silence noisy logging
+    def log_message(self, *args):
         return
+
+
+def reset() -> None:
+    """টেস্টের জন্য কাউন্টার রিসেট।"""
+    with _LOCK:
+        RECEIVED.clear()
+        for ep in ENDPOINTS:
+            _COUNTS[ep] = {"ok": 0, "fail": 0}
+
+
+def snapshot() -> dict:
+    with _LOCK:
+        return {"count": len(RECEIVED),
+                "per_endpoint": {k: dict(v) for k, v in _COUNTS.items()}}
 
 
 def start(port: int = 0):

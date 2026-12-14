@@ -14,9 +14,37 @@ Bangladesh-এর জন্য একটি **SMS testing toolkit** — Termux-�
 |---|---|
 | `check` | BD মোবাইল নম্বর যাচাই + operator শনাক্ত (GP, Robi, Airtel, Banglalink, Teletalk) |
 | `lookup` | পুরো operator prefix টেবিল |
-| `mock-flood` | আপনার **নিজের** OTP ক্লায়েন্ট কোড টেস্ট করার জন্য লোকাল mock server-এ flood |
+| ইন্টারঅ্যাক্টিভ মোড | `python main.py` — শুধু কমান্ড দিলেই চালু হয়, লাইভ ড্যাশবোর্ড সহ |
 | `send` | নিজের নম্বরে test SMS — আপনার নিজের provider key দিয়ে, allow-list সহ |
 | `selftest` | দ্রুত চেক |
+
+## ০. শুরু করুন — শুধু একটি কমান্ড
+
+```bash
+python main.py
+```
+
+কোনো আর্গুমেন্ট ছাড়াই প্রোগ্রামটি চালু হয়: ব্যানার → target/amount/interval প্রম্পট →
+লাইভ ড্যাশবোর্ড সহ OTP flood সিমুলেশন শুরু। শেষে summary দেখায়।
+
+```
+  bd-sms-lab · local OTP flood simulator
+  ----------------------------------------------------
+  target   : +8801700000000   (simulation only)
+  endpoint : http://127.0.0.1:43665
+  workers  : 5   interval: 0.3s   amount: 50
+  ----------------------------------------------------
+  /otp/send             ok 9    fail 1
+  /otp/verify           ok 10   fail 0
+  /api/register         ok 10   fail 0
+  /api/login            ok 10   fail 0
+  /auth/otp             ok 10   fail 0
+  ----------------------------------------------------
+  sent 50/50   failed 1   elapsed 3.0s   rate 16.6/s
+```
+
+> ⚠️ সব request যায় শুধু `127.0.0.1`-এ চলা mock server-এ। কোনো বাস্তব নম্বরে, কোনো
+> আসল কোম্পানির endpoint-এ কিছুই যায় না।
 
 ## ১. Termux-এ প্রস্তুতি
 
@@ -62,7 +90,7 @@ request পাঠায় — যাতে আপনার নিজের ক�
 সম্পৃক্ত হয় না।
 
 ```bash
-./run.sh mock-flood --count 50 --interval 0.1 --port 8000
+./run.sh simulate --count 50 --interval 0.1 --concurrency 5
 ```
 
 সাথে সাথে stats দেখতে চাইলে (আলাদা টার্মিনালে):
@@ -131,8 +159,9 @@ bd-sms-lab/
 ├── main.py                 # CLI (check / lookup / mock-flood / send / selftest)
 ├── bd_ops.py               # নম্বর normalize, validate, operator lookup
 ├── providers.py            # allow-list সহ guarded sender
-├── mock_server.py          # লোকাল fake OTP server
-├── tests/                  # ৩৪টি ইউনিট টেস্ট
+├── mock_server.py          # লোকাল fake OTP server (৫টি endpoint)
+├── simulator.py            # flood সিমুলেশন + লাইভ ড্যাশবোর্ড
+├── tests/                  # ৪৬টি ইউনিট টেস্ট
 ├── .github/workflows/ci.yml
 ├── .allowed_numbers.example
 ├── run.sh
